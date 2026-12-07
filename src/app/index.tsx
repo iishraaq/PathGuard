@@ -3,8 +3,8 @@ import { Platform, StyleSheet } from 'react-native'; //NOT IN USE
 
 import { ThemedText } from '@/components/themed-text'; //NOT IN USE 
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme'; //NOT IN USE 
+import { Redirect } from 'expo-router';
 
-import DeviceSetupScreen from '@/components/DeviceSetupScreen';
 //NOT IN USE 
 function getDevMenuHint() {
   if (Platform.OS === 'web') {
@@ -26,7 +26,7 @@ function getDevMenuHint() {
 }
 // Right now our "homescreen" is the setup interface. This could be changed to the login interface. 
 export default function HomeScreen() {
-  return <DeviceSetupScreen />;
+  return <Redirect href="/setup" />;
 }
 
 const styles = StyleSheet.create({

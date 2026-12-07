@@ -51,13 +51,30 @@ export default function DeviceHomeScreen() {
   const interval = reading ? pulseIntervalMs(reading.distanceCm, thresholdCm) : null;
   const battery = reading?.batteryPercent ?? null;
   const lowBattery = battery !== null && battery <= LOW_BATTERY_PERCENT;
+  const [readingFresh, setReadingFresh] = useState(false);
+
+  useEffect(() => {
+    if (!connected) {
+      setReading(null);
+      setReadingFresh(false);
+      return;
+    }
+
+    if (!reading) return;
+
+    setReadingFresh(true);
+
+    const timer = setTimeout(() => setReadingFresh(false), 1000);
+
+    return () => clearTimeout(timer);
+  }, [connected, reading]);
 
   // Phone buzzes at the same rate the device would (Android and iOS both play a short buzz).
   useEffect(() => {
-    if (!buzzOn || !connected || interval === null) return;
+    if (!buzzOn || !connected || !readingFresh || interval === null) return;
     const id = setInterval(() => Vibration.vibrate(80), interval);
     return () => clearInterval(id);
-  }, [buzzOn, connected, interval]);
+  }, [buzzOn, connected, readingFresh, interval]);
 
   // The simulator clears its held distance on disconnect, so clear the label too.
   useEffect(() => {
@@ -71,14 +88,14 @@ export default function DeviceHomeScreen() {
 
   const changeSensitivity = async (delta: number) => {
     const next = clampSensitivity(sensitivity + delta);
+
     if (next === sensitivity) return;
+
     setSensitivity(next);
-    try {
-      await bleManager.sendSettings({ sensitivity: next });
-      setSendStatus(`Sensitivity ${next} of ${MAX_SENSITIVITY} sent to your PathGuard.`);
-    } catch {
-      setSendStatus('Could not reach your PathGuard. Connect it, then try again.');
-    }
+
+    setSendStatus(
+      `Phone sensitivity updated to ${next} of ${MAX_SENSITIVITY}.`
+    );
   };
 
   // Phone-side preview of the device buzz. Android plays the pattern; iOS
@@ -170,16 +187,20 @@ export default function DeviceHomeScreen() {
 
             {/* Live distance and what the device is doing about it */}
             <View style={styles.plainCard}>
-              <Text style={styles.bodyBold}>Nearest obstacle</Text>
+              <Text style={styles.bodyBold}>Last received distance</Text>
+
               <Text style={styles.distance}>
                 {reading ? `${(reading.distanceCm / 100).toFixed(1)} m` : '--'}
               </Text>
+
               <Text style={styles.hint}>
                 {reading === null
                   ? 'Waiting for data...'
-                  : interval === null
-                    ? 'Outside detection range. No vibration.'
-                    : `Vibrating about every ${(interval / 1000).toFixed(1)} seconds`}
+                  : !readingFresh
+                    ? 'Waiting for next measurement'
+                    : interval === null
+                      ? 'Outside selected detection range.'
+                      : `Alert interval: ${(interval / 1000).toFixed(1)} seconds`}
               </Text>
             </View>
 
@@ -295,7 +316,7 @@ export default function DeviceHomeScreen() {
           </>
         )}
 
-        <Text style={styles.footer}>PathGuard v0.1 - simulated device data</Text>
+        <Text style={styles.footer}>PathGuard v0.1 - {hasDemo ? 'Simulated data' : 'Bluetooth LE'}</Text>
       </ScrollView>
     </SafeAreaView>
   );
