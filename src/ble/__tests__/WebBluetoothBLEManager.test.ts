@@ -1,4 +1,4 @@
-import { parseDistanceCm } from '../parseTelemetry';
+import { parseDistanceCm, parseTelemetry } from '../parseTelemetry';
 import { WebBluetoothBLEManager } from '../WebBluetoothBLEManager';
 import type { ConnectionState, DeviceReading } from '../types';
 
@@ -10,6 +10,38 @@ describe('parseDistanceCm', () => {
     expect(parseDistanceCm([0, 48, 10, 2])).toBe(10));
   it('returns null for an unexpected length', () => expect(parseDistanceCm([1, 2, 3])).toBeNull());
   it('returns null for an empty packet', () => expect(parseDistanceCm([])).toBeNull());
+});
+
+describe('parseTelemetry', () => {
+  const encode = (text: string) => Array.from(text, (character) => character.charCodeAt(0));
+
+  it('parses the complete ESP32 payload, including out-of-range distance', () => {
+    expect(parseTelemetry(encode(
+      '{"obj":"person","conf":0.92,"pos":"left","dist":-1,"alert":"detected"}'
+    ))).toEqual({
+      obj: 'person',
+      conf: 0.92,
+      pos: 'left',
+      dist: -1,
+      alert: 'detected',
+    });
+  });
+
+  it('rejects payloads with invalid field types or positions', () => {
+    expect(parseTelemetry(encode(
+      '{"obj":"person","conf":0.92,"pos":"up","dist":100,"alert":"detected"}'
+    ))).toBeNull();
+  });
+
+  it('preserves distance data from legacy packets', () => {
+    expect(parseTelemetry([0, 20, 72, 2])).toEqual({
+      obj: 'none',
+      conf: 0,
+      pos: 'left',
+      dist: 72,
+      alert: 'danger',
+    });
+  });
 });
 
 // A tiny fake of the browser's Bluetooth API: one device that notifies one byte.
@@ -42,8 +74,17 @@ function fakeBluetooth(opts: { reject?: boolean } = {}) {
     },
     characteristic,
     push: (distance: number) => {
-      // same layout as the firmware: [hazardId, xPos, distance, zone]
-      characteristic.value = new DataView(new Uint8Array([0, 48, distance, 1]).buffer);
+      const payload = JSON.stringify({
+        obj: 'person',
+        conf: 0.92,
+        pos: 'center',
+        dist: distance,
+        alert: 'caution',
+      });
+      const bytes = Uint8Array.from(
+        Array.from(payload, (character) => character.charCodeAt(0))
+      );
+      characteristic.value = new DataView(bytes.buffer);
       listener?.({ target: characteristic });
     },
   };
@@ -52,7 +93,7 @@ function fakeBluetooth(opts: { reject?: boolean } = {}) {
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('WebBluetoothBLEManager', () => {
-  it('scans, connects and turns a notified byte into a distance reading', async () => {
+  it('scans, connects and turns JSON telemetry into a device reading', async () => {
     const fake = fakeBluetooth();
     const ble = new WebBluetoothBLEManager(fake.api);
     const states: ConnectionState[] = [];
@@ -67,7 +108,13 @@ describe('WebBluetoothBLEManager', () => {
     fake.push(85);
 
     expect(states).toEqual(['scanning', 'found', 'connecting', 'connected']);
-    expect(readings[0].distanceCm).toBe(85);
+    expect(readings[0]).toMatchObject({
+      obj: 'person',
+      conf: 0.92,
+      pos: 'center',
+      dist: 85,
+      alert: 'caution',
+    });
     ble.disconnect();
     expect(readings[0].batteryPercent).toBeNull();
     ble.disconnect();
@@ -90,9 +137,24 @@ describe('WebBluetoothBLEManager', () => {
 
     fake.push(60);
     await jest.advanceTimersByTimeAsync(1100);
-    expect(readings.map((r) => r.distanceCm)).toEqual([60, 999]);
+    expect(readings.map((r) => r.dist)).toEqual([60, 999]);
     ble.disconnect();
     jest.useRealTimers();
+  });
+
+  it('sends the flashlight command byte to the settings characteristic', async () => {
+    const fake = fakeBluetooth();
+    const ble = new WebBluetoothBLEManager(fake.api);
+    ble.scan();
+    await flush();
+    ble.connect();
+    await flush();
+
+    await ble.setFlashlight(true);
+    await ble.setFlashlight(false);
+    expect(fake.characteristic.written).toEqual([[201], [200]]);
+
+    ble.disconnect();
   });
 
   it('returns to disconnected without an error when the picker is closed', async () => {

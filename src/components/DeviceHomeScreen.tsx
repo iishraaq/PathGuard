@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
+import * as Speech from 'expo-speech';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -26,6 +27,20 @@ import {
 
 const LOW_BATTERY_PERCENT = 15;
 
+export function cmToSteps(cm: number): number {
+  return Math.max(1, Math.round(cm / 75));
+}
+
+function formatPersonAlert(reading: DeviceReading): string {
+  if (reading.dist <= 0) {
+    return `Person to the ${reading.pos === 'center' ? 'ahead' : reading.pos}`;
+  }
+
+  const steps = cmToSteps(reading.dist);
+  const direction = reading.pos === 'center' ? 'ahead' : `to the ${reading.pos}`;
+  return `Person ${steps} ${steps === 1 ? 'step' : 'steps'} away ${direction}`;
+}
+
 // Device Home (Screen 4; FR-4, FR-5, FR-11). Shows live data from the
 // BLEManager (simulated for now), and sends a sensitivity change back to it.
 export default function DeviceHomeScreen() {
@@ -35,6 +50,10 @@ export default function DeviceHomeScreen() {
   const [sendStatus, setSendStatus] = useState<string | null>(null);
   const [buzzOn, setBuzzOn] = useState(false);
   const [demoCm, setDemoCm] = useState<number | null>(null);
+  const [audioAlertsOn, setAudioAlertsOn] = useState(true);
+  const audioAlertsOnRef = useRef(true);
+  const lastSpeechAt = useRef<number | null>(null);
+  const speechRequest = useRef(0);
 
   useEffect(() => {
     const offState = bleManager.onStateChange(setState);
@@ -48,9 +67,14 @@ export default function DeviceHomeScreen() {
   const connected = state === 'connected';
   const hasDemo = typeof bleManager.setDemoDistanceCm === 'function';
   const thresholdCm = sensitivityToThresholdCm(sensitivity);
-  const interval = reading ? pulseIntervalMs(reading.distanceCm, thresholdCm) : null;
+  const interval = reading ? pulseIntervalMs(reading.dist, thresholdCm) : null;
   const battery = reading?.batteryPercent ?? null;
   const lowBattery = battery !== null && battery <= LOW_BATTERY_PERCENT;
+  const alertText = reading
+    ? reading.obj === 'person'
+      ? formatPersonAlert(reading)
+      : reading.alert
+    : null;
   const [readingFresh, setReadingFresh] = useState(false);
 
   useEffect(() => {
@@ -69,6 +93,26 @@ export default function DeviceHomeScreen() {
     return () => clearTimeout(timer);
   }, [connected, reading]);
 
+  useEffect(() => {
+    if (!reading || reading.obj !== 'person' || !audioAlertsOnRef.current) return;
+
+    const now = Date.now();
+    if (lastSpeechAt.current !== null && now - lastSpeechAt.current < 3000) return;
+
+    lastSpeechAt.current = now;
+    const request = ++speechRequest.current;
+    const message = formatPersonAlert(reading);
+
+    void Speech.stop()
+      .then(() => {
+        if (request !== speechRequest.current || !audioAlertsOnRef.current) return;
+        Speech.speak(message, {
+          onError: (error) => console.warn('Speech alert failed:', error),
+        });
+      })
+      .catch((error: unknown) => console.warn('Could not start speech alert:', error));
+  }, [reading]);
+
   // Phone buzzes at the same rate the device would (Android and iOS both play a short buzz).
   useEffect(() => {
     if (!buzzOn || !connected || !readingFresh || interval === null) return;
@@ -84,6 +128,19 @@ export default function DeviceHomeScreen() {
   const holdDistance = (cm: number | null) => {
     bleManager.setDemoDistanceCm?.(cm);
     setDemoCm(cm);
+  };
+
+  const toggleAudioAlerts = () => {
+    const enabled = !audioAlertsOn;
+    audioAlertsOnRef.current = enabled;
+    setAudioAlertsOn(enabled);
+
+    if (!enabled) {
+      speechRequest.current += 1;
+      void Speech.stop().catch((error: unknown) =>
+        console.warn('Could not stop speech alerts:', error)
+      );
+    }
   };
 
   const changeSensitivity = async (delta: number) => {
@@ -190,9 +247,16 @@ export default function DeviceHomeScreen() {
               <Text style={styles.bodyBold}>Last received distance</Text>
 
               <Text style={styles.distance}>
-                {reading ? `${(reading.distanceCm / 100).toFixed(1)} m` : '--'}
+                {reading
+                  ? reading.dist > 0
+                    ? `${(reading.dist / 100).toFixed(1)} m`
+                    : 'Out of range'
+                  : '--'}
               </Text>
 
+              <Text style={styles.alertText} accessibilityLiveRegion="polite">
+                {alertText ?? 'Waiting for data...'}
+              </Text>
               <Text style={styles.hint}>
                 {reading === null
                   ? 'Waiting for data...'
@@ -202,6 +266,22 @@ export default function DeviceHomeScreen() {
                       ? 'Outside selected detection range.'
                       : `Alert interval: ${(interval / 1000).toFixed(1)} seconds`}
               </Text>
+              <Pressable
+                style={[styles.outline, audioAlertsOn && styles.outlineOn]}
+                onPress={toggleAudioAlerts}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: audioAlertsOn }}
+                accessibilityLabel={`Audio voice alerts: ${audioAlertsOn ? 'On' : 'Off'}`}
+              >
+                <Ionicons
+                  name={audioAlertsOn ? 'volume-high-outline' : 'volume-mute-outline'}
+                  size={24}
+                  color={palette.navy}
+                />
+                <Text style={styles.outlineText}>
+                  Audio voice alerts: {audioAlertsOn ? 'On' : 'Off'}
+                </Text>
+              </Pressable>
             </View>
 
             {/* Sensitivity (FR-5) */}
@@ -365,6 +445,7 @@ const styles = StyleSheet.create({
   bodyText: { fontSize: 16, lineHeight: 22 },
   bodyBold: { fontSize: 16, fontWeight: '600', color: palette.navy },
   hint: { fontSize: 15, lineHeight: 22, color: palette.muted },
+  alertText: { fontSize: 18, lineHeight: 24, fontWeight: '700', color: palette.navy },
   distance: { fontSize: 40, fontWeight: '700', color: palette.navy },
   track: {
     height: 16,

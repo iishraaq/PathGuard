@@ -6,7 +6,7 @@ import {
   PATHGUARD_SETTINGS_CHARACTERISTIC_UUID,
   POLL_INTERVAL_MS,
 } from './config';
-import { parseDistanceCm } from './parseTelemetry';
+import { parseTelemetry } from './parseTelemetry';
 import type {
   BLEManager,
   ConnectionState,
@@ -141,6 +141,15 @@ export class WebBluetoothBLEManager implements BLEManager {
     await this.settingsCharacteristic.writeValue(new Uint8Array([settings.sensitivity]));
   }
 
+  async setFlashlight(enabled: boolean): Promise<void> {
+    if (this.state !== 'connected' || !this.settingsCharacteristic) {
+      throw new Error('Device is not connected.');
+    }
+    await this.settingsCharacteristic.writeValue(
+      new Uint8Array([enabled ? 201 : 200])
+    );
+  }
+
   onStateChange(listener: (s: ConnectionState) => void): Unsubscribe {
     this.stateListeners.add(listener);
     return () => this.stateListeners.delete(listener);
@@ -163,15 +172,27 @@ export class WebBluetoothBLEManager implements BLEManager {
 
   private emit(view: DataView) {
     const bytes = Array.from({ length: view.byteLength }, (_, i) => view.getUint8(i));
-    const distanceCm = parseDistanceCm(bytes);
-    if (distanceCm === null) return;
-    const reading: DeviceReading = { distanceCm, batteryPercent: null, timestamp: Date.now() };
+    const telemetry = parseTelemetry(bytes);
+    if (!telemetry) return;
+    const reading: DeviceReading = {
+      ...telemetry,
+      batteryPercent: null,
+      timestamp: Date.now(),
+    };
     this.dataListeners.forEach((l) => l(reading));
     // The firmware goes quiet when nothing is within 150 cm: report "clear" after a pause.
     if (this.clearTimer) clearTimeout(this.clearTimer);
     this.clearTimer = setTimeout(() => {
       this.dataListeners.forEach((l) =>
-        l({ distanceCm: CLEAR_DISTANCE_CM, batteryPercent: null, timestamp: Date.now() }),
+        l({
+          obj: 'none',
+          conf: 0,
+          pos: 'center',
+          dist: CLEAR_DISTANCE_CM,
+          alert: 'clear',
+          batteryPercent: null,
+          timestamp: Date.now(),
+        }),
       );
     }, CLEAR_AFTER_MS);
   }

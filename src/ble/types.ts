@@ -9,9 +9,18 @@ export type ConnectionState =
   | 'connecting'
   | 'connected';
 
-// One telemetry packet from the device (HardwareBLEService.sendTelemetry).
-export interface DeviceReading {
-  distanceCm: number;
+export type ObjectPosition = 'left' | 'center' | 'right';
+
+export interface TelemetryPayload {
+  obj: string;
+  conf: number;
+  pos: ObjectPosition;
+  dist: number;
+  alert: string;
+}
+
+// Full telemetry payload sent by the ESP32.
+export interface DeviceReading extends TelemetryPayload {
   batteryPercent: number | null; // null when the device does not report battery yet
   timestamp: number;
 }
@@ -29,6 +38,7 @@ export interface BLEManager {
   connect(): void;
   disconnect(): void;
   sendSettings(settings: DeviceSettings): Promise<void>;
+  setFlashlight(enabled: boolean): Promise<void>;
   onStateChange(listener: (state: ConnectionState) => void): Unsubscribe;
   onData(listener: (reading: DeviceReading) => void): Unsubscribe;
   // Demo-only: the simulator implements this; a real device does not.

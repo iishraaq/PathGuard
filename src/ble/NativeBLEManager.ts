@@ -9,7 +9,7 @@ import {
   PATHGUARD_SETTINGS_CHARACTERISTIC_UUID,
 } from './config';
 
-import { parseDistanceCm } from './parseTelemetry';
+import { parseTelemetry } from './parseTelemetry';
 
 import type {
   BLEManager,
@@ -187,17 +187,17 @@ export class NativeBLEManager implements BLEManager {
           if (!characteristic?.value) return;
 
           const bytes = toByteArray(characteristic.value);
-          const distanceCm = parseDistanceCm(bytes);
+          const telemetry = parseTelemetry(bytes);
           
           console.log('BLE packet length:', bytes.length);
           console.log('BLE payload:', String.fromCharCode(...bytes));
-          console.log('Received distance (cm):', distanceCm);
+          console.log('Received distance (cm):', telemetry?.dist ?? null);
           console.log('Received at:', new Date().toISOString());
 
-          if (distanceCm === null) return;
+          if (!telemetry) return;
 
           const reading: DeviceReading = {
-            distanceCm,
+            ...telemetry,
             batteryPercent: null,
             timestamp: Date.now(),
           };
@@ -263,6 +263,21 @@ export class NativeBLEManager implements BLEManager {
     const value = fromByteArray(
       new Uint8Array([settings.sensitivity])
     );
+
+    await this.device.writeCharacteristicWithResponseForService(
+      PATHGUARD_SERVICE_UUID,
+      PATHGUARD_SETTINGS_CHARACTERISTIC_UUID,
+      value
+    );
+  }
+
+  // Send the flashlight mode as a single byte.
+  async setFlashlight(enabled: boolean): Promise<void> {
+    if (this.state !== 'connected' || !this.device) {
+      throw new Error('Device is not connected.');
+    }
+
+    const value = fromByteArray(new Uint8Array([enabled ? 201 : 200]));
 
     await this.device.writeCharacteristicWithResponseForService(
       PATHGUARD_SERVICE_UUID,
