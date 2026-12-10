@@ -201,11 +201,11 @@ export default function DeviceSetupScreen() {
 
             <View style={styles.deviceDetails}>
               <Text style={styles.deviceTitle}>
-                PathGuard Demo
+                {isSim ? 'PathGuard Demo' : 'PathGuard ESP32'}
               </Text>
               <Text style={styles.deviceDescription}>
                 {connected
-                  ? 'Connected (simulation)'
+                  ? (isSim ? 'Connected (simulation)' : 'Connected')
                   : state === 'connecting'
                     ? 'Connecting...'
                     : (isSim ? 'Simulated device - Tap to connect' : 'Bluetooth device - Tap to connect')}

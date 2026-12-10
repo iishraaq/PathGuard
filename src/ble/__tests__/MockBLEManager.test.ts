@@ -59,6 +59,19 @@ describe('MockBLEManager (FR-4)', () => {
     await expect(ble.sendSettings({ sensitivity: 5 })).rejects.toThrow('not connected');
   });
 
+  it('records flashlight commands while connected', async () => {
+    const ble = new MockBLEManager({ scanDelayMs: 1, connectDelayMs: 1 });
+    ble.scan();
+    jest.advanceTimersByTime(1);
+    ble.connect();
+    jest.advanceTimersByTime(1);
+
+    await ble.setFlashlight(true);
+    await ble.setFlashlight(false);
+    expect(ble.flashlightCommands).toEqual([true, false]);
+    ble.disconnect();
+  });
+
   it('holds a demo distance until it is cleared', () => {
     const ble = new MockBLEManager({ scanDelayMs: 1, connectDelayMs: 1, tickMs: 10 });
     const readings: DeviceReading[] = [];
@@ -71,12 +84,12 @@ describe('MockBLEManager (FR-4)', () => {
     ble.setDemoDistanceCm(40);
     jest.advanceTimersByTime(30);
     expect(readings.length).toBeGreaterThan(0);
-    expect(readings.every((r) => r.distanceCm === 40)).toBe(true);
+    expect(readings.every((r) => r.dist === 40)).toBe(true);
 
     ble.setDemoDistanceCm(null);
     readings.length = 0;
     jest.advanceTimersByTime(30);
-    expect(readings.some((r) => r.distanceCm !== 40)).toBe(true);
+    expect(readings.some((r) => r.dist !== 40)).toBe(true);
     ble.disconnect();
   });
 });

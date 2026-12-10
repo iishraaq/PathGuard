@@ -24,6 +24,7 @@ export class MockBLEManager implements BLEManager {
   private demoDistanceCm: number | null = null;
 
   readonly lastSettings: DeviceSettings[] = [];
+  readonly flashlightCommands: boolean[] = [];
 
   private scanDelayMs: number;
   private connectDelayMs: number;
@@ -72,6 +73,13 @@ export class MockBLEManager implements BLEManager {
     this.lastSettings.push(settings);
   }
 
+  async setFlashlight(enabled: boolean): Promise<void> {
+    if (this.state !== 'connected') {
+      throw new Error('Device is not connected.');
+    }
+    this.flashlightCommands.push(enabled);
+  }
+
   onStateChange(listener: (s: ConnectionState) => void): Unsubscribe {
     this.stateListeners.add(listener);
     return () => this.stateListeners.delete(listener);
@@ -96,10 +104,14 @@ export class MockBLEManager implements BLEManager {
     this.tick = 0;
     this.ticker = setInterval(() => {
       this.tick += 1;
-      const distanceCm =
+      const dist =
         this.demoDistanceCm ?? Math.round(165 + 135 * Math.sin(this.tick / 4));
       const reading: DeviceReading = {
-        distanceCm,
+        obj: 'none',
+        conf: 0,
+        pos: 'center',
+        dist,
+        alert: 'clear',
         batteryPercent: 78,
         timestamp: Date.now(),
       };
